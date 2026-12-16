@@ -2,6 +2,15 @@ Title: Release Notes
 
 # Changes
 
+## 2026-12-16 (v2.1.0)
+
+* Modernized TextMate for macOS 12 and later (arm64): updated build scripts, Homebrew dependency detection, static Cap’n Proto/KJ linking, notarytool support and CI.
+* Migrated the HTML output view and tooltip from WebKit1 to WKWebView.
+* Replaced the legacy Quick Look generator with Quick Look preview and thumbnail app extensions.
+* Removed deprecated APIs and compatibility guards (AddressBook, NSUserNotification, NSExceptionHandler, `@available` branches and legacy PCH imports).
+* Fixed per-keystroke overhead when editing with multiple tabs open by avoiding redundant tab bar reloads and session backups, and by caching the event string for key handling.
+* Note: release builds are ad-hoc signed; distribution to other Macs requires signing with a Developer ID and notarization.
+
 ## 2021-04-16 (v2.0.22)
 
 * A few more tweaks to improve things on macOS 11 including dropping use of floating header rows in file browser (SCM Status) and search results, as these appear to cause problems on Big Sur.
