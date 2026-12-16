@@ -1,3 +1,4 @@
+#import <QuartzCore/QuartzCore.h>
 #import "OakZoomingIcon.h"
 
 @implementation OakZoomingIcon

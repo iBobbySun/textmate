@@ -5,6 +5,8 @@ require 'fileutils'
 require 'json'
 require 'set'
 
+Encoding.default_external = Encoding::UTF_8
+
 VARIABLE_MATCH = /\$(?:\{(.+?)\}|(\w+))/
 
 class Parser
@@ -936,7 +938,7 @@ module Target
           in:           objects.sort.uniq,
           out:          executable,
           flags:        ln_flags.join(' '),
-          command:      'xcrun --sdk macosx clang -o $out $flags $in',
+          command:      'xcrun --sdk macosx clang -o $out $in $flags',
           description:  'Link ‘${out}’…',
           dependencies: deps
         }
@@ -1231,22 +1233,13 @@ module Target
             dependencies: signature(archs, targets),
           }
 
-          rules << { user: args[0], pass: args[1], bundle: args[2] }.merge(
+          rules << { profile: args[0] }.merge(
             name:        'NotarizeSubmit',
             in:          rules.last[:out],
-            out:         "#{guardfile}-submit.xml",
-            command:     'xcrun altool --notarize-app > $out~ -u "$user" -p "$pass" --output-format xml -f $in --primary-bundle-id "$bundle" -t osx && mv $out~ $out',
+            out:         "#{guardfile}-notarize.json",
+            command:     'xcrun notarytool submit "$in" --keychain-profile "$profile" --wait --output-format json > $out~ && mv $out~ $out',
             description: 'Submit ‘${in}’ for notarization…',
-          )
-
-          rules << { user: args[0], pass: args[1] }.merge(
-            name:         'NotarizeStatus',
-            in:           rules.last[:out],
-            out:          "#{guardfile}-status.xml",
-            command:      "#{__dir__}/notarize_await \"xcrun altool --notarization-info '$(plutil -extract notarization-upload.RequestUUID xml1 -o - $in|sed -n 's/.*<string>\\(.*\\)<\\/string>.*/\\1/p')' -u '$user' -p '$pass' --output-format xml\" > $out~ && mv $out~ $out",
-            description:  'Waiting for notarization…',
-            dependencies: "#{__dir__}/notarize_await",
-            pool:         'console',
+            pool:        'console',
           )
 
           if application
@@ -1562,7 +1555,7 @@ if __FILE__ == $PROGRAM_NAME
   if new_outputs && old_outputs
     lost_outputs = old_outputs - new_outputs
     lost_outputs.each do |path|
-      if File.exists?(path)
+      if File.exist?(path)
         STDERR << "Remove old target ‘#{path}’…\n"
         # FIXME Does not seem to work with symbolic links (Proxy.png → Settings.png)
         File.unlink(path)

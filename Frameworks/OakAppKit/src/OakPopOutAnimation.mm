@@ -1,3 +1,4 @@
+#import <QuartzCore/QuartzCore.h>
 #import "OakPopOutAnimation.h"
 #import <oak/debug.h>
 

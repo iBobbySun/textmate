@@ -13,16 +13,45 @@ done
 if [[ -e local.rave ]]; then
 	echo >&2 "Skipping writing ‘local.rave’: File already exists"
 else
-	echo >> local.rave 'add FLAGS    "-I/usr/local/include"'
-	echo >> local.rave 'add LN_FLAGS "-L/usr/local/lib"'
+	prefix="${DEPENDENCY_PREFIX:-${HOMEBREW_PREFIX:-}}"
+	if [[ -z "$prefix" ]] && command -v brew >/dev/null 2>&1; then
+		prefix="$(HOMEBREW_NO_AUTO_UPDATE=1 brew --prefix 2>/dev/null || true)"
+	fi
+	if [[ -z "$prefix" ]]; then
+		for candidate in /opt/homebrew /usr/local /opt/local; do
+			if [[ -d "$candidate/include" ]]; then
+				prefix="$candidate"
+				break
+			fi
+		done
+	fi
+	[[ -n "$prefix" ]] || error "*** unable to locate dependency prefix. Set DEPENDENCY_PREFIX or create ‘local.rave’ with the correct paths."
 
 	for hdr in boost/{crc,variant}.hpp capnp/{message,serialize-packed}.h sparsehash/dense_hash_map; do
-		test -f "/usr/local/include/${hdr}" || error "*** dependency missing: ‘/usr/local/include/${hdr}’. Install dependency and/or update ‘local.rave’ with correct path."
+		test -f "${prefix}/include/${hdr}" || error "*** dependency missing: ‘${prefix}/include/${hdr}’. Install dependency and/or update ‘local.rave’ with correct path."
 	done
 
 	for lib in capnp kj; do
-		test -f "/usr/local/lib/lib${lib}."* || error "*** dependency missing: ‘/usr/local/lib/lib${lib}.*’. Install dependency and/or update ‘local.rave’ with correct path."
+		found=
+		for candidate in "${prefix}/lib/lib${lib}."*; do
+			if [[ -f "$candidate" ]]; then
+				found=1
+				break
+			fi
+		done
+		[[ -n "$found" ]] || error "*** dependency missing: ‘${prefix}/lib/lib${lib}.*’. Install dependency and/or update ‘local.rave’ with correct path."
 	done
+
+	echo >> local.rave "add FLAGS    \"-isystem ${prefix}/include\""
+	echo >> local.rave "add LN_FLAGS \"-L${prefix}/lib\""
+
+	if [[ -f "${prefix}/lib/libcapnp.a" && -f "${prefix}/lib/libkj.a" ]]; then
+		echo >> local.rave "set CAPNP_LIB \"${prefix}/lib/libcapnp.a\""
+		echo >> local.rave "set KJ_LIB \"${prefix}/lib/libkj.a\""
+	else
+		echo >> local.rave 'set CAPNP_LIB "capnp"'
+		echo >> local.rave 'set KJ_LIB "kj"'
+	fi
 fi
 
 # ========================

@@ -583,6 +583,11 @@ BOOL HasDocumentWindow (NSArray* windows)
 	return self.didFinishLaunching;
 }
 
+- (BOOL)applicationSupportsSecureRestorableState:(NSApplication*)app
+{
+	return YES;
+}
+
 - (void)applicationDidFinishLaunching:(NSNotification*)aNotification
 {
 	NSWindow.allowsAutomaticWindowTabbing = NO;
@@ -610,7 +615,6 @@ BOOL HasDocumentWindow (NSArray* windows)
 	[TerminalPreferences updateMateIfRequired];
 	[AboutWindowController showChangesIfUpdated];
 
-	[CrashReporter.sharedInstance applicationDidFinishLaunching:aNotification];
 	[CrashReporter.sharedInstance postNewCrashReportsToURLString:[NSString stringWithFormat:@"%s/crashes", REST_API]];
 
 	[OakCommitWindowServer sharedInstance]; // Setup server

@@ -4,6 +4,7 @@
 #import "be_entry.h"
 #import <OakFoundation/NSString Additions.h>
 #import <OakFoundation/OakStringListTransformer.h>
+#import <Contacts/Contacts.h>
 #import <OakAppKit/NSAlert Additions.h>
 #import <OakAppKit/NSImage Additions.h>
 #import <OakAppKit/OakSound.h>
@@ -214,18 +215,7 @@ static be::entry_ptr parent_for_column (NSBrowser* aBrowser, NSInteger aColumn, 
 		browser = [[NSBrowser alloc] initWithFrame:NSZeroRect];
 		browser.autoresizingMask = NSViewWidthSizable|NSViewHeightSizable;
 
-		if(@available(macos 11, *))
-		{
-			_browserViewController.view = browser;
-		}
-		else
-		{
-			NSView* clipView = [[NSView alloc] initWithFrame:NSMakeRect(0, 0, 10, 10)];
-			[clipView addSubview:browser];
-			browser.frame = NSMakeRect(-1, -1, 12, 12);
-
-			_browserViewController.view = clipView;
-		}
+		_browserViewController.view = browser;
 
 		browser.titled                = NO;
 		browser.autohidesScroller     = YES;
@@ -369,22 +359,33 @@ static be::entry_ptr parent_for_column (NSBrowser* aBrowser, NSInteger aColumn, 
 	if(aType == bundles::kItemTypeBundle || bundle)
 	{
 		std::map<std::string, std::string> environment = variables_for_path(oak::basic_environment());
-		ABMutableMultiValue* value = [[[ABAddressBook sharedAddressBook] me] valueForProperty:kABEmailProperty];
-		if(NSString* email = [value valueAtIndex:[value indexForIdentifier:[value primaryIdentifier]]])
-			environment.emplace("TM_ROT13_EMAIL", decode::rot13(to_s(email)));
+		CNContactStore* store = [CNContactStore new];
+		[store requestAccessForEntityType:CNEntityTypeContacts completionHandler:^(BOOL granted, NSError* error){
+			NSString* email = nil;
+			if(granted)
+			{
+				CNContact* me = [store unifiedMeContactWithKeysToFetch:@[ CNContactEmailAddressesKey ] error:nil];
+				email = me.emailAddresses.firstObject.value;
+			}
+			dispatch_async(dispatch_get_main_queue(), ^{
+				std::map<std::string, std::string> env = environment;
+				if(email)
+					env.emplace("TM_ROT13_EMAIL", decode::rot13(to_s(email)));
 
-		auto item = std::make_shared<bundles::item_t>(oak::uuid_t().generate(), aType == bundles::kItemTypeBundle ? bundles::item_ptr() : bundle, aType);
-		plist::dictionary_t plist = plist::load(to_s(path));
-		expand_visitor_t visitor(environment);
-		visitor(plist);
-		plist[bundles::kFieldUUID] = to_s(item->uuid());
-		if(plist.find(bundles::kFieldName) == plist.end())
-			plist[bundles::kFieldName] = std::string("untitled");
-		item->set_plist(plist);
-		changes.emplace(item, plist);
-		bundles::add_item(item);
-		[self revealBundleItem:item];
-		[self didChangeModifiedState];
+				auto item = std::make_shared<bundles::item_t>(oak::uuid_t().generate(), aType == bundles::kItemTypeBundle ? bundles::item_ptr() : bundle, aType);
+				plist::dictionary_t plist = plist::load(to_s(path));
+				expand_visitor_t visitor(env);
+				visitor(plist);
+				plist[bundles::kFieldUUID] = to_s(item->uuid());
+				if(plist.find(bundles::kFieldName) == plist.end())
+					plist[bundles::kFieldName] = std::string("untitled");
+				item->set_plist(plist);
+				changes.emplace(item, plist);
+				bundles::add_item(item);
+				[self revealBundleItem:item];
+				[self didChangeModifiedState];
+			});
+		}];
 	}
 }
 

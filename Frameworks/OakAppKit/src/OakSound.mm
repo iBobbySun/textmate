@@ -1,3 +1,4 @@
+#import <AudioToolbox/AudioToolbox.h>
 #import "OakSound.h"
 #import <io/path.h>
 

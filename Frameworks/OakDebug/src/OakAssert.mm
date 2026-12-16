@@ -100,28 +100,21 @@ void OakPrintBadAssertion (char const* lhs, char const* op, char const* rhs, std
 	_exit(EXIT_FAILURE);
 }
 
-@implementation OakExceptionHandlerDelegate
-+ (void)load
+static void HandleUncaughtException (NSException* exception)
 {
 	@autoreleasepool {
-		[NSNotificationCenter.defaultCenter addObserver:self selector:@selector(enableAllExceptions:) name:NSApplicationDidFinishLaunchingNotification object:NSApp];
+		if([[exception name] isEqualToString:@"FSExecutionErrorException"])
+			return;
+		os_log_error(OS_LOG_DEFAULT, "%{public}@: %{public}@
+", exception.name, exception.reason);
+		abort();
 	}
 }
 
-+ (void)enableAllExceptions:(NSNotification*)aNotification
+@implementation OakExceptionHandlerDelegate
++ (void)load
 {
-	static OakExceptionHandlerDelegate* exceptionDelegate = [self new];
-	[NSExceptionHandler.defaultExceptionHandler setExceptionHandlingMask:NSLogAndHandleEveryExceptionMask];
-	[NSExceptionHandler.defaultExceptionHandler setDelegate:exceptionDelegate];
-}
-
-- (BOOL)exceptionHandler:(NSExceptionHandler*)sender shouldLogException:(NSException*)exception mask:(NSUInteger)mask
-{
-	if([[exception name] isEqualToString:@"FSExecutionErrorException"])
-		return NO;
-	os_log_error(OS_LOG_DEFAULT, "%{public}@: %{public}@\n", exception.name, exception.reason);
-	abort();
-	return YES;
+	NSSetUncaughtExceptionHandler(&HandleUncaughtException);
 }
 @end
 
