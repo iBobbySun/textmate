@@ -2174,17 +2174,17 @@ static void update_menu_key_equivalents (NSMenu* menu, std::multimap<std::string
 	return NO;
 }
 
-- (void)oldKeyDown:(NSEvent*)anEvent
+- (void)oldKeyDown:(NSEvent*)anEvent eventString:(std::string const&)eventString
 {
-	std::vector<bundles::item_ptr> const& items = bundles::query(bundles::kFieldKeyEquivalent, to_s(anEvent), [self scopeContext]);
+	std::vector<bundles::item_ptr> const& items = bundles::query(bundles::kFieldKeyEquivalent, eventString, [self scopeContext]);
 	if(bundles::item_ptr item = [self showMenuForBundleItems:items])
 	{
 		[self performBundleItem:item];
 	}
 	else if(items.empty())
 	{
-		if(LocalBindings.find(to_s(anEvent)) != LocalBindings.end())
-				[self handleKeyBindingAction:KeyBindings[to_s(anEvent)]];
+		if(LocalBindings.find(eventString) != LocalBindings.end())
+			[self handleKeyBindingAction:KeyBindings.find(eventString)->second];
 		else	[self.inputContext handleEvent:anEvent];
 	}
 
@@ -2194,9 +2194,10 @@ static void update_menu_key_equivalents (NSMenu* menu, std::multimap<std::string
 
 - (void)keyDown:(NSEvent*)anEvent
 {
-	crash_reporter_info_t info("%s %s", sel_getName(_cmd), to_s(anEvent).c_str());
+	std::string const eventString = to_s(anEvent);
+	crash_reporter_info_t info("%s %s", sel_getName(_cmd), eventString.c_str());
 	try {
-		[self realKeyDown:anEvent];
+		[self realKeyDown:anEvent eventString:eventString];
 	}
 	catch(std::exception const& e) {
 		info << text::format("C++ Exception: %s", e.what());
@@ -2204,11 +2205,11 @@ static void update_menu_key_equivalents (NSMenu* menu, std::multimap<std::string
 	}
 }
 
-- (void)realKeyDown:(NSEvent*)anEvent
+- (void)realKeyDown:(NSEvent*)anEvent eventString:(std::string const&)eventString
 {
 	AUTO_REFRESH;
 	if(!_choiceMenu)
-		return [self oldKeyDown:anEvent];
+		return [self oldKeyDown:anEvent eventString:eventString];
 
 	ng::range_t oldSelection;
 	std::string oldContent = documentView->placeholder_content(&oldSelection);
@@ -2217,7 +2218,7 @@ static void update_menu_key_equivalents (NSMenu* menu, std::multimap<std::string
 	NSUInteger event = [_choiceMenu didHandleKeyEvent:anEvent];
 	if(event == OakChoiceMenuKeyUnused)
 	{
-		[self oldKeyDown:anEvent];
+		[self oldKeyDown:anEvent eventString:eventString];
 
 		ng::range_t newSelection;
 		std::string const& newContent = documentView->placeholder_content(&newSelection);

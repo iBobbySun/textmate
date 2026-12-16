@@ -213,7 +213,18 @@ static void* kDocumentEditedObserverContext = &kDocumentEditedObserverContext;
 @property (nonatomic) NSString* folded;
 @end
 
+static BOOL IsDocumentEditedForState (NSInteger revision, NSInteger savedRevision, BOOL onDisk, BOOL bufferEmpty, BOOL loaded)
+{
+	return revision != savedRevision && (onDisk || !(loaded && bufferEmpty));
+}
+
 @implementation OakDocument
+@synthesize loaded = _loaded;
+@synthesize bufferEmpty = _bufferEmpty;
+@synthesize revision = _revision;
+@synthesize savedRevision = _savedRevision;
+@synthesize onDisk = _onDisk;
+
 + (NSSet*)keyPathsForValuesAffectingIcon
 {
 	return [NSSet setWithObjects:@"path", @"onDisk", @"virtualPath", @"documentEdited", @"scmStatus", nil];
@@ -227,11 +238,6 @@ static void* kDocumentEditedObserverContext = &kDocumentEditedObserverContext;
 + (NSSet*)keyPathsForValuesAffectingOpen
 {
 	return [NSSet setWithObjects:@"openCount", nil];
-}
-
-+ (NSSet*)keyPathsForValuesAffectingDocumentEdited
-{
-	return [NSSet setWithObjects:@"onDisk", @"revision", @"savedRevision", @"bufferEmpty", nil];
 }
 
 - (NSString*)description
@@ -1175,8 +1181,84 @@ static void* kDocumentEditedObserverContext = &kDocumentEditedObserverContext;
 	[self snapshot];
 }
 
-- (BOOL)isDocumentEdited                              { return _revision != _savedRevision && (_onDisk || !(_loaded && _bufferEmpty)); }
+- (BOOL)isDocumentEdited                              { return IsDocumentEditedForState(_revision, _savedRevision, _onDisk, _bufferEmpty, _loaded); }
 - (BOOL)shouldSniffFileType                           { return settings_for_path(to_s(_virtualPath ?: _path), scope::scope_t(), to_s([_path stringByDeletingLastPathComponent] ?: _directory)).get(kSettingsFileTypeKey, NULL_STR) == NULL_STR; }
+
+// Emit ‘documentEdited’ only when the derived state actually flips. Automatic KVO
+// dependencies would otherwise notify on every buffer revision, i.e. every keystroke.
+- (void)notifyDocumentEditedFrom:(BOOL)oldEdited to:(BOOL)newEdited mutation:(void(^)(void))mutation
+{
+	if(oldEdited != newEdited)
+		[self willChangeValueForKey:@"documentEdited"];
+	mutation();
+	if(oldEdited != newEdited)
+		[self didChangeValueForKey:@"documentEdited"];
+}
+
+- (void)setRevision:(NSInteger)revision
+{
+	if(_revision == revision)
+		return;
+	BOOL oldEdited = self.isDocumentEdited;
+	BOOL newEdited = IsDocumentEditedForState(revision, _savedRevision, _onDisk, _bufferEmpty, _loaded);
+	[self notifyDocumentEditedFrom:oldEdited to:newEdited mutation:^{
+		[self willChangeValueForKey:@"revision"];
+		_revision = revision;
+		[self didChangeValueForKey:@"revision"];
+	}];
+}
+
+- (void)setSavedRevision:(NSInteger)savedRevision
+{
+	if(_savedRevision == savedRevision)
+		return;
+	BOOL oldEdited = self.isDocumentEdited;
+	BOOL newEdited = IsDocumentEditedForState(_revision, savedRevision, _onDisk, _bufferEmpty, _loaded);
+	[self notifyDocumentEditedFrom:oldEdited to:newEdited mutation:^{
+		[self willChangeValueForKey:@"savedRevision"];
+		_savedRevision = savedRevision;
+		[self didChangeValueForKey:@"savedRevision"];
+	}];
+}
+
+- (void)setBufferEmpty:(BOOL)bufferEmpty
+{
+	if(_bufferEmpty == bufferEmpty)
+		return;
+	BOOL oldEdited = self.isDocumentEdited;
+	BOOL newEdited = IsDocumentEditedForState(_revision, _savedRevision, _onDisk, bufferEmpty, _loaded);
+	[self notifyDocumentEditedFrom:oldEdited to:newEdited mutation:^{
+		[self willChangeValueForKey:@"bufferEmpty"];
+		_bufferEmpty = bufferEmpty;
+		[self didChangeValueForKey:@"bufferEmpty"];
+	}];
+}
+
+- (void)setOnDisk:(BOOL)onDisk
+{
+	if(_onDisk == onDisk)
+		return;
+	BOOL oldEdited = self.isDocumentEdited;
+	BOOL newEdited = IsDocumentEditedForState(_revision, _savedRevision, onDisk, _bufferEmpty, _loaded);
+	[self notifyDocumentEditedFrom:oldEdited to:newEdited mutation:^{
+		[self willChangeValueForKey:@"onDisk"];
+		_onDisk = onDisk;
+		[self didChangeValueForKey:@"onDisk"];
+	}];
+}
+
+- (void)setLoaded:(BOOL)loaded
+{
+	if(_loaded == loaded)
+		return;
+	BOOL oldEdited = self.isDocumentEdited;
+	BOOL newEdited = IsDocumentEditedForState(_revision, _savedRevision, _onDisk, _bufferEmpty, loaded);
+	[self notifyDocumentEditedFrom:oldEdited to:newEdited mutation:^{
+		[self willChangeValueForKey:@"loaded"];
+		_loaded = loaded;
+		[self didChangeValueForKey:@"loaded"];
+	}];
+}
 
 - (BOOL)canUndo                                       { return _undoManager && _undoManager->can_undo(); }
 - (BOOL)canRedo                                       { return _undoManager && _undoManager->can_redo(); }

@@ -779,7 +779,7 @@ static NSArray* const kObservedKeyPaths = @[ @"arrayController.arrangedObjects.p
 
 	if([keyPath isEqualToString:@"selectedDocument.path"] || [keyPath isEqualToString:@"selectedDocument.displayName"])
 		[self updateWindowTitle];
-	if([keyPath isEqualToString:@"selectedDocument.documentEdited"])
+	if([keyPath isEqualToString:@"selectedDocument.documentEdited"] && self.window.documentEdited != document.isDocumentEdited)
 		self.window.documentEdited = document.isDocumentEdited;
 	if([keyPath isEqualToString:@"selectedDocument.onDisk"] || [keyPath isEqualToString:@"selectedDocument.path"])
 		self.window.representedFilename = document.isOnDisk ? document.path : @"";
