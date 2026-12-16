@@ -1,11 +1,35 @@
-target "TextMateQL" {
+target "TextMateQLShared" {
 	require OakFoundation buffer bundles cf file io ns plist scope settings theme
+	headers src/ql_shared.h
+	sources src/ql_shared.mm
+}
 
-	prefix "${target}.qlgenerator/Contents"
-	files Info.plist "."
-	add LN_FLAGS "-bundle"
+target "TextMateQLPreview" {
+	require TextMateQLShared
 
-	sources src/*.{c,mm}
+	expand CS_ENTITLEMENTS "${dir}/Preview/Entitlements.plist"
+	add CS_FLAGS "--entitlements '${CS_ENTITLEMENTS}'"
+
+	prefix "${target}.appex/Contents"
+	files Preview/Info.plist "."
+	add LN_FLAGS "-e _NSExtensionMain"
+
+	sources src/preview.mm
 	executable "MacOS/${target}"
-	frameworks CoreFoundation QuickLook AppKit OSAKit
+	frameworks Cocoa QuickLookUI QuickLookThumbnailing UniformTypeIdentifiers OSAKit
+}
+
+target "TextMateQLThumbnail" {
+	require TextMateQLShared
+
+	expand CS_ENTITLEMENTS "${dir}/Thumbnail/Entitlements.plist"
+	add CS_FLAGS "--entitlements '${CS_ENTITLEMENTS}'"
+
+	prefix "${target}.appex/Contents"
+	files Thumbnail/Info.plist "."
+	add LN_FLAGS "-e _NSExtensionMain"
+
+	sources src/thumbnail.mm
+	executable "MacOS/${target}"
+	frameworks Cocoa QuickLookUI QuickLookThumbnailing UniformTypeIdentifiers OSAKit
 }

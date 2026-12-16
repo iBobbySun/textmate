@@ -1,8 +1,12 @@
 # ninja TextMate/release/bump && ninja TextMate/release/deploy
+#
+# Release signing requires APPLE_DEVELOPER_ID; notarization requires a
+# keychain profile created with `xcrun notarytool store-credentials` and
+# exposed as APPLE_NOTARY_PROFILE.
+# The deploy target also needs `hub`, `pbzip2`, `pass`, and the signing key.
 
 set CS_IDENTITY "${APPLE_DEVELOPER_ID}"
 add IB_FLAGS    "--minimum-deployment-target=${APP_MIN_OS}"
-add FLAGS       "-I${HOME}/.nix-profile/include"
 
 extend pretty_plist {
 	config release {
@@ -10,22 +14,9 @@ extend pretty_plist {
 	}
 }
 
-config debug {
-	capture BUILD_ARCH "uname -m"
-	add LN_FLAGS "-L${HOME}/.nix-profile/sdk/${BUILD_ARCH}/lib"
-}
-
-config release {
-	arch "arm64" "x86_64" {
-		add FLAGS    "-target macos-${arch}"
-		add LN_FLAGS "-target macos-${arch}"
-		add LN_FLAGS "-L${HOME}/.nix-profile/sdk/${arch}/lib"
-	}
-}
-
 extend TextMate {
 	config release {
-		notarize "${APPLE_NOTARIZE_USER}" "${APPLE_NOTARIZE_PASS}" "com.macromates.${target}"
+		notarize "${APPLE_NOTARY_PROFILE}"
 
 		set changes "${TEXTMATE_CHANGES}"
 		set version "${TEXTMATE_VERSION}"

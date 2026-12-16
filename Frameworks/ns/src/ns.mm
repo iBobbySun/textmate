@@ -3,6 +3,7 @@
 #import <oak/oak.h>
 #import <oak/debug.h>
 #import <text/utf8.h>
+#import <Carbon/Carbon.h>
 
 NSString* to_ns (std::string const& str)
 {

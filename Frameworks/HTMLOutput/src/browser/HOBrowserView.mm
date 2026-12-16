@@ -8,40 +8,48 @@ static NSString* EscapeHTML (NSString* str)
 	return [[[str stringByReplacingOccurrencesOfString:@"&" withString:@"&amp;"] stringByReplacingOccurrencesOfString:@"<" withString:@"&lt;"] stringByReplacingOccurrencesOfString:@"\"" withString:@"&quot;"];
 }
 
-static void ShowLoadErrorForURL (WebFrame* frame, NSURL* url, NSError* error)
+static void ShowLoadErrorForURL (WKWebView* webView, NSURL* url, NSError* error)
 {
 	NSString* options  = [[url scheme] isEqualToString:@"file"] ? @" -R" : @"";
 	NSString* errorMsg = [NSString stringWithFormat:@"<title>Load Error</title><h1>Load Error</h1><p>WebKit reported <em>%@</em> while loading <tt><a href=\"#\" onClick=\"javascript:TextMate.system('/usr/bin/open%@ &quot;%@&quot;', null)\">%@</a></tt>.</p>", EscapeHTML([error localizedDescription]), options, EscapeHTML([url absoluteString]), EscapeHTML([url absoluteString])];
-	[frame loadHTMLString:errorMsg baseURL:[NSURL fileURLWithPath:NSTemporaryDirectory()]];
+	[webView loadHTMLString:errorMsg baseURL:[NSURL fileURLWithPath:NSTemporaryDirectory()]];
 }
 
-@interface HOBrowserView () <WebPolicyDelegate, WebUIDelegate, WebResourceLoadDelegate>
-@property (nonatomic, readwrite) WebView* webView;
+@interface HOBrowserView ()
+@property (nonatomic, readwrite) WKWebView* webView;
 @property (nonatomic, readwrite) HOStatusBar* statusBar;
 @property (nonatomic) HOWebViewDelegateHelper* webViewDelegateHelper;
+@property (nonatomic) BOOL updatesProgress;
 @end
 
 @implementation HOBrowserView
-- (id)initWithFrame:(NSRect)frame
+- (instancetype)initWithFrame:(NSRect)frame
+{
+	return [self initWithFrame:frame configuration:nil];
+}
+
+- (instancetype)initWithFrame:(NSRect)frame configuration:(WKWebViewConfiguration*)configuration
 {
 	if(self = [super initWithFrame:frame])
 	{
-		_webView = [[WebView alloc] initWithFrame:NSZeroRect];
+		WKWebViewConfiguration* config = configuration ?: [WKWebViewConfiguration new];
+		if(!configuration)
+			config.preferences.javaScriptCanOpenWindowsAutomatically = YES;
 
-		NSString* const kHTMLOutputPreferencesIdentifier = @"HTML Output Preferences Identifier";
-		WebPreferences* webViewPrefs = [[WebPreferences alloc] initWithIdentifier:kHTMLOutputPreferencesIdentifier];
-		webViewPrefs.plugInsEnabled = NO;
-		self.webView.preferencesIdentifier = kHTMLOutputPreferencesIdentifier;
+		[self configureWebViewConfiguration:config];
+		_webView = [[WKWebView alloc] initWithFrame:NSZeroRect configuration:config];
+		_webView.navigationDelegate = self;
 
 		_statusBar = [[HOStatusBar alloc] initWithFrame:NSZeroRect];
 		_statusBar.delegate = _webView;
 
 		_webViewDelegateHelper          = [HOWebViewDelegateHelper new];
 		_webViewDelegateHelper.delegate = _statusBar;
-		_webView.policyDelegate         = self;
-		_webView.resourceLoadDelegate   = _webViewDelegateHelper;
 		_webView.UIDelegate             = _webViewDelegateHelper;
-		_webView.frameLoadDelegate      = self;
+
+		[_webView addObserver:self forKeyPath:@"estimatedProgress" options:NSKeyValueObservingOptionNew context:NULL];
+		[_webView addObserver:self forKeyPath:@"canGoBack"        options:NSKeyValueObservingOptionNew context:NULL];
+		[_webView addObserver:self forKeyPath:@"canGoForward"     options:NSKeyValueObservingOptionNew context:NULL];
 
 		NSDictionary* views = @{
 			@"webView":   _webView,
@@ -56,40 +64,67 @@ static void ShowLoadErrorForURL (WebFrame* frame, NSURL* url, NSError* error)
 	return self;
 }
 
+- (void)configureWebViewConfiguration:(WKWebViewConfiguration*)configuration
+{
+}
+
+- (NSString*)mainFrameTitle
+{
+	return self.webView.title ?: self.webView.URL.absoluteString ?: @"";
+}
+
 - (BOOL)needsNewWebView
 {
 	return _webViewDelegateHelper.needsNewWebView;
 }
 
-- (void)webViewProgressEstimateChanged:(NSNotification*)notification
+- (void)setSynchronousSystemHandler:(NSDictionary* (^)(NSString* command))handler
 {
-	_statusBar.progress = _webView.estimatedProgress;
+	_webViewDelegateHelper.synchronousSystemHandler = handler;
+}
+
+- (void)closeBrowser
+{
+	if(![self.webView tryToPerform:@selector(toggleHTMLOutput:) with:self])
+		[self.webView tryToPerform:@selector(performClose:) with:self];
+	_webViewDelegateHelper.needsNewWebView = YES;
+}
+
+- (void)observeValueForKeyPath:(NSString*)keyPath ofObject:(id)object change:(NSDictionary*)change context:(void*)context
+{
+	if(object != _webView)
+		return;
+	if([keyPath isEqualToString:@"estimatedProgress"])
+	{
+		if(self.updatesProgress)
+			self.statusBar.progress = _webView.estimatedProgress;
+	}
+	else if([keyPath isEqualToString:@"canGoBack"])
+	{
+		self.statusBar.canGoBack = _webView.canGoBack;
+	}
+	else if([keyPath isEqualToString:@"canGoForward"])
+	{
+		self.statusBar.canGoForward = _webView.canGoForward;
+	}
 }
 
 - (void)dealloc
 {
+	[_webView removeObserver:self forKeyPath:@"estimatedProgress"];
+	[_webView removeObserver:self forKeyPath:@"canGoBack"];
+	[_webView removeObserver:self forKeyPath:@"canGoForward"];
 	[self setUpdatesProgress:NO];
-	_webView.frameLoadDelegate      = nil;
-	_webView.UIDelegate             = nil;
-	_webView.resourceLoadDelegate   = nil;
-	_webView.policyDelegate         = nil;
-	[[_webView mainFrame] stopLoading];
+	_webView.navigationDelegate = nil;
+	_webView.UIDelegate        = nil;
+	[_webView stopLoading];
 }
 
 - (void)setUpdatesProgress:(BOOL)flag
 {
+	_updatesProgress = flag;
 	if(flag)
-	{
-		[NSNotificationCenter.defaultCenter addObserver:self selector:@selector(webViewProgressEstimateChanged:) name:WebViewProgressFinishedNotification object:_webView];
-		[NSNotificationCenter.defaultCenter addObserver:self selector:@selector(webViewProgressEstimateChanged:) name:WebViewProgressEstimateChangedNotification object:_webView];
-		[NSNotificationCenter.defaultCenter addObserver:self selector:@selector(webViewProgressEstimateChanged:) name:WebViewProgressStartedNotification object:_webView];
-	}
-	else
-	{
-		[NSNotificationCenter.defaultCenter removeObserver:self name:WebViewProgressStartedNotification object:_webView];
-		[NSNotificationCenter.defaultCenter removeObserver:self name:WebViewProgressEstimateChangedNotification object:_webView];
-		[NSNotificationCenter.defaultCenter removeObserver:self name:WebViewProgressFinishedNotification object:_webView];
-	}
+		self.statusBar.progress = _webView.estimatedProgress;
 }
 
 // ==============
@@ -168,33 +203,72 @@ in the hierachy returns YES, the key (equivalent) event is then passed to the me
 	}];
 }
 
-// =======================
-// = Frame Load Delegate =
-// =======================
+// ==================
+// = Navigation API =
+// ==================
 
-- (void)webView:(WebView*)sender didStartProvisionalLoadForFrame:(WebFrame*)frame
+- (void)webView:(WKWebView*)sender didStartProvisionalNavigation:(WKNavigation*)navigation
 {
 	_statusBar.busy = YES;
 	[self setUpdatesProgress:YES];
 }
 
-- (void)webView:(WebView*)sender didFailProvisionalLoadWithError:(NSError*)error forFrame:(WebFrame*)frame
+- (void)webView:(WKWebView*)sender didFinishNavigation:(WKNavigation*)navigation
 {
-	ShowLoadErrorForURL(frame, [[[frame provisionalDataSource] request] URL], error);
-	[self webView:sender didFinishLoadForFrame:frame];
-}
-
-- (void)webView:(WebView*)sender didFailLoadWithError:(NSError*)error forFrame:(WebFrame*)frame
-{
-	ShowLoadErrorForURL(frame, [[[frame provisionalDataSource] request] URL], error);
-	[self webView:sender didFinishLoadForFrame:frame];
-}
-
-- (void)webView:(WebView*)sender didFinishLoadForFrame:(WebFrame*)frame
-{
-	_statusBar.canGoBack    = _webView.canGoBack;
-	_statusBar.canGoForward = _webView.canGoForward;
+	_statusBar.canGoBack    = sender.canGoBack;
+	_statusBar.canGoForward = sender.canGoForward;
 	_statusBar.busy         = NO;
 	_statusBar.progress     = 0;
+}
+
+- (void)webView:(WKWebView*)sender didFailProvisionalNavigation:(WKNavigation*)navigation withError:(NSError*)error
+{
+	NSURL* url = error.userInfo[NSURLErrorFailingURLErrorKey] ?: sender.URL ?: [NSURL URLWithString:@"about:blank"];
+	ShowLoadErrorForURL(sender, url, error);
+	[self webView:sender didFinishNavigation:navigation];
+}
+
+- (void)webView:(WKWebView*)sender didFailNavigation:(WKNavigation*)navigation withError:(NSError*)error
+{
+	NSURL* url = error.userInfo[NSURLErrorFailingURLErrorKey] ?: sender.URL ?: [NSURL URLWithString:@"about:blank"];
+	ShowLoadErrorForURL(sender, url, error);
+	[self webView:sender didFinishNavigation:navigation];
+}
+
+- (void)webView:(WKWebView*)webView decidePolicyForNavigationAction:(WKNavigationAction*)navigationAction decisionHandler:(void(^)(WKNavigationActionPolicy))decisionHandler
+{
+	NSURLRequest* request = navigationAction.request;
+	BOOL isNewWindow = navigationAction.targetFrame == nil;
+	BOOL isMainFrame = isNewWindow || navigationAction.targetFrame.isMainFrame;
+
+	if(isMainFrame && !isNewWindow)
+	{
+		NSURLRequest* rewritten = [_webViewDelegateHelper rewriteRequest:request];
+		if(rewritten && ![rewritten.URL isEqual:request.URL])
+		{
+			decisionHandler(WKNavigationActionPolicyCancel);
+			[webView loadRequest:rewritten];
+			return;
+		}
+	}
+
+	NSString* scheme = request.URL.scheme.lowercaseString;
+	if([@[ @"about", @"data", @"blob", @"file", @"http", @"https", @"tm-file", @"x-txmt-filehandle" ] containsObject:scheme])
+	{
+		decisionHandler(WKNavigationActionPolicyAllow);
+	}
+	else
+	{
+		decisionHandler(WKNavigationActionPolicyCancel);
+		NSURL* url = request.URL;
+		if([[url scheme] isEqualToString:@"txmt"])
+		{
+			[NSApp sendAction:@selector(handleTxMtURL:) to:nil from:url];
+		}
+		else if(url)
+		{
+			[NSWorkspace.sharedWorkspace openURL:url];
+		}
+	}
 }
 @end

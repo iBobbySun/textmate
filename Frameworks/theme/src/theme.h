@@ -3,6 +3,8 @@
 
 #include <bundles/bundles.h>
 #include <scope/scope.h>
+#include <CoreGraphics/CoreGraphics.h>
+#include <CoreText/CoreText.h>
 
 extern char const* kMacClassicThemeUUID;
 extern char const* kTwilightThemeUUID;

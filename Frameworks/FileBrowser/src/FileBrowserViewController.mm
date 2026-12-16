@@ -1,3 +1,4 @@
+#import <Quartz/Quartz.h>
 #import "FileBrowserViewController.h"
 #import "FileBrowserView.h"
 #import "FileBrowserOutlineView.h"

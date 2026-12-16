@@ -1,3 +1,4 @@
+#import <Quartz/Quartz.h>
 extern NSURL* const kURLLocationComputer;
 extern NSURL* const kURLLocationFavorites;
 
